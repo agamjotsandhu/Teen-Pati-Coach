@@ -98,15 +98,116 @@
   })();
   const percentile = (score) => PCT.get(score);
 
-  function describeHand(hand) {
-    const score = evalHand(hand);
+  // ------------------------------------------------- imagined-card variants
+  // Variants played with fewer than three real cards: every player "imagines"
+  // the best possible third card to complete their hand.
+  //   imagine   : each player holds 2 cards, imagines the 3rd.
+  //   community : each player holds 1 card, shares 1 middle card, imagines the 3rd.
+  // The imagined card can be any card except the two real ones.
+  const BEST2 = new Int32Array(52 * 52);
+  const BEST2_CARD = new Int8Array(52 * 52).fill(-1);
+  for (let a = 0; a < 52; a++)
+    for (let b = 0; b < 52; b++) {
+      if (a === b) continue;
+      let best = -1, bestC = -1;
+      for (let c = 0; c < 52; c++) {
+        if (c === a || c === b) continue;
+        const sc = evaluate(a, b, c);
+        if (sc > best) { best = sc; bestC = c; }
+      }
+      BEST2[a * 52 + b] = best;
+      BEST2_CARD[a * 52 + b] = bestC;
+    }
+  const best2 = (a, b) => BEST2[a * 52 + b];
+
+  function percentileMap(scores) {
+    scores.sort((x, y) => x - y);
+    const map = new Map();
+    let i = 0;
+    while (i < scores.length) {
+      let j = i;
+      while (j < scores.length && scores[j] === scores[i]) j++;
+      map.set(scores[i], (i + (j - i) / 2) / scores.length);
+      i = j;
+    }
+    return map;
+  }
+
+  const TOTAL_PAIRS = 1326;
+  const CATEGORY_COUNTS_IMAGINE = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+  const PCT2 = (function () {
+    const scores = [];
+    for (let a = 0; a < 52; a++)
+      for (let b = a + 1; b < 52; b++) {
+        scores.push(best2(a, b));
+        CATEGORY_COUNTS_IMAGINE[categoryOf(best2(a, b))]++;
+      }
+    return percentileMap(scores);
+  })();
+
+  const VARIANT_NAMES = {
+    classic: 'Classic (3 cards)',
+    imagine: '2 cards + imagined',
+    community: '1 card + middle + imagined',
+  };
+
+  const VARIANT_CLASSIC = {
+    id: 'classic', n: 3, fixed: [],
+    score: (h) => evaluate(h[0], h[1], h[2]),
+    pct: (s) => PCT.get(s),
+  };
+  const VARIANT_IMAGINE = {
+    id: 'imagine', n: 2, fixed: [],
+    score: (h) => BEST2[h[0] * 52 + h[1]],
+    pct: (s) => PCT2.get(s),
+  };
+  const communityCache = new Map();
+  function communityVariant(middle) {
+    if (communityCache.has(middle)) return communityCache.get(middle);
+    const scores = [];
+    for (let c = 0; c < 52; c++) if (c !== middle) scores.push(BEST2[c * 52 + middle]);
+    const map = percentileMap(scores);
+    const v = {
+      id: 'community', n: 1, fixed: [middle], middle,
+      score: (h) => BEST2[h[0] * 52 + middle],
+      pct: (s) => map.get(s),
+    };
+    communityCache.set(middle, v);
+    return v;
+  }
+
+  /** Resolve the variant from a state/options object ({variant, middle}). */
+  function getVariant(o) {
+    const id = (o && o.variant) || 'classic';
+    if (id === 'imagine') return VARIANT_IMAGINE;
+    if (id === 'community') {
+      if (o.middle == null) throw new Error('The middle card is required for this variant');
+      return communityVariant(o.middle);
+    }
+    return VARIANT_CLASSIC;
+  }
+
+  /**
+   * Describe a hand. `hand` holds the player's own cards: 3 (classic),
+   * 2 (imagine) or 1 (community, with opts.middle). Returns the category,
+   * percentile within the variant, the imagined card and the full 3-card hand.
+   */
+  function describeHand(hand, opts) {
+    const V = getVariant(opts);
+    const score = V.score(hand);
     const cat = categoryOf(score);
+    const real = V.id === 'community' ? [hand[0], V.middle] : hand.slice();
+    const imagined = V.id === 'classic' ? null : BEST2_CARD[real[0] * 52 + real[1]];
+    const full = imagined == null ? real : real.concat([imagined]);
     return {
       score,
       category: cat,
       name: CATEGORY_NAMES[cat],
-      percentile: percentile(score),
-      label: hand.map(cardLabel).join(' '),
+      percentile: V.pct(score),
+      label: full.map(cardLabel).join(' '),
+      imagined,
+      full,
+      variant: V.id,
     };
   }
 
@@ -157,30 +258,31 @@
    * dealt from the top of the range they would still be playing with
    * (rejection sampling); blind opponents and a blind hero get random hands.
    */
-  function makeDealer(exclude) {
+  function makeDealer(exclude, V) {
+    V = V || VARIANT_CLASSIC;
     const deck = [];
-    for (let i = 0; i < 52; i++) if (!exclude.includes(i)) deck.push(i);
+    for (let i = 0; i < 52; i++) if (!exclude.includes(i) && !V.fixed.includes(i)) deck.push(i);
     const n = deck.length;
+    const k = V.n;
     return function deal(rng, specs) {
       // specs: array of minimum percentile per hand (0 = any hand)
       let avail = n;
       const hands = [];
-      for (let k = 0; k < specs.length; k++) {
-        const minPct = specs[k];
+      for (let s = 0; s < specs.length; s++) {
+        const minPct = specs[s];
         let tries = 0;
         for (;;) {
-          const i = Math.floor(rng() * avail);
-          let j = Math.floor(rng() * (avail - 1)); if (j >= i) j++;
-          let l = Math.floor(rng() * (avail - 2));
-          const lo = Math.min(i, j), hi = Math.max(i, j);
-          if (l >= lo) l++; if (l >= hi) l++;
-          const h = [deck[i], deck[j], deck[l]];
-          const pct = PCT.get(evaluate(h[0], h[1], h[2]));
+          // partial Fisher-Yates: move k random cards to the end of the live deck
+          for (let q = 0; q < k; q++) {
+            const i = Math.floor(rng() * (avail - q));
+            const t = deck[i]; deck[i] = deck[avail - 1 - q]; deck[avail - 1 - q] = t;
+          }
+          const h = deck.slice(avail - k, avail);
+          const score = V.score(h);
+          const pct = V.pct(score);
           if (pct >= minPct || ++tries > 40) {
-            // remove the three cards (swap to the end, highest index first)
-            const idx = [i, j, l].sort((x, y) => y - x);
-            for (const p of idx) { avail--; const t = deck[p]; deck[p] = deck[avail]; deck[avail] = t; }
-            hands.push({ cards: h, pct, score: evaluate(h[0], h[1], h[2]) });
+            avail -= k; // commit: those cards leave the deck
+            hands.push({ cards: h, pct, score });
             break;
           }
         }
@@ -316,22 +418,25 @@
    * st = {
    *   myCards: [id,id,id] | null (null = playing blind, hand unknown),
    *   iAmSeen, boot, stake (current blind stake), pot, myStack,
-   *   oppSeen, oppBlind, style: 'loose'|'normal'|'tight', potLimit
+   *   oppSeen, oppBlind, style: 'loose'|'normal'|'tight', potLimit,
+   *   variant: 'classic' | 'imagine' | 'community', middle: id (community only)
    * }
+   * myCards holds 3 cards (classic), 2 (imagine) or 1 (community).
    */
   function analyze(st, opts) {
     opts = opts || {};
     const trials = opts.trials || 20000;
     const rng = opts.rng || (opts.seed != null ? mulberry32(opts.seed) : Math.random);
     const blindHero = !st.myCards;
+    const V = getVariant(st);
     const exclude = blindHero ? [] : st.myCards;
-    const deal = makeDealer(exclude);
+    const deal = makeDealer(exclude, V);
     const actions = opts.actions || legalActions(st);
     const nOpp = st.oppSeen + st.oppBlind;
     // seen players still calling at this stake are likely above this range floor
     const seenFloor = continueThreshold(st.stake * 2, st.boot, st.style) * 0.85;
 
-    const myInfo = blindHero ? null : describeHand(st.myCards);
+    const myInfo = blindHero ? null : describeHand(st.myCards, st);
     const meFixed = blindHero ? null : { score: myInfo.score, pct: myInfo.percentile };
 
     const res = {};
@@ -385,6 +490,7 @@
       potOddsNeeded: callCost / (st.pot + callCost),
       seenFloor,
       trials,
+      variant: V.id,
     };
   }
 
@@ -398,7 +504,7 @@
     const blind = analyze(Object.assign({}, st, { myCards: null, iAmSeen: false }), { trials: opts.trials || 20000, rng });
     const samples = opts.samples || 80;
     const per = opts.perSample || 300;
-    const deal = makeDealer([]);
+    const deal = makeDealer([], getVariant(st));
     let sum = 0;
     for (let i = 0; i < samples; i++) {
       const h = deal(rng, [0])[0].cards;
@@ -409,12 +515,12 @@
   }
 
   // -------------------------------------------------- random deal helper
-  function randomHand(rng, exclude) {
+  function randomHand(rng, exclude, n) {
     rng = rng || Math.random;
     const deck = [];
     for (let i = 0; i < 52; i++) if (!(exclude || []).includes(i)) deck.push(i);
     const out = [];
-    for (let k = 0; k < 3; k++) out.push(deck.splice(Math.floor(rng() * deck.length), 1)[0]);
+    for (let k = 0; k < (n || 3); k++) out.push(deck.splice(Math.floor(rng() * deck.length), 1)[0]);
     return out;
   }
 
@@ -429,6 +535,7 @@
 
   const TP = {
     SUITS, SUIT_NAMES, CATEGORY, CATEGORY_NAMES, CATEGORY_COUNTS, TOTAL_HANDS, ACTION_LABELS,
+    VARIANT_NAMES, CATEGORY_COUNTS_IMAGINE, TOTAL_PAIRS, getVariant, best2,
     rankOf, suitOf, cardId, rankLabel, cardLabel, parseCard,
     evaluate, evalHand, categoryOf, percentile, describeHand, compareHands,
     mulberry32, continueThreshold, legalActions, actionCost, analyze, analyzeSeeOrBlind, randomHand,

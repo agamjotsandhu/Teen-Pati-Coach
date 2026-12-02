@@ -332,3 +332,31 @@ footer { text-align: center; color: var(--sand-3); padding: 24px 16px 40px; font
   .hero-guru, .hero-rani { height: 38%; bottom: 6%; }
   .hero-text { top: 6%; }
 }
+
+/* ------------------------------------------------------------ variants */
+.variant-bar {
+  display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 16px 0; color: var(--sand); font-size: 20px;
+}
+.variant-bar .seg button { font-size: 9px; }
+.variant-bar .seg button.on { background: var(--gold); color: var(--ink); }
+
+.slot { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.slot small { font-size: 16px; color: var(--muted); line-height: 1; }
+.card.ghost {
+  opacity: 0.6;
+  background: repeating-linear-gradient(135deg, var(--cream) 0 6px, #efe2c8 6px 12px);
+  box-shadow: 0 0 0 3px var(--saffron-d), inset 0 0 0 2px var(--cream);
+  outline: 3px dashed var(--ink); outline-offset: 0;
+}
+.card.ghost.empty-ghost .st { color: var(--saffron-d); font-family: 'Press Start 2P', monospace; font-size: 22px; }
+.card.ghost.empty-ghost.sm .st { font-size: 16px; }
+.q-cards .slot small { color: var(--muted); }
+.duel .vs .slot small { font-family: 'VT323', monospace; }
+
+.odds-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 20px; }
+.odds-table th { font-family: 'Press Start 2P', monospace; font-size: 9px; text-align: left; padding: 8px; background: var(--night-2); color: var(--sand); }
+.odds-table td { padding: 6px 8px; border-bottom: 2px solid var(--sand-2); }
+.odds-table td:not(:first-child), .odds-table th:not(:first-child) { text-align: right; }
+.duel .side > b { font-size: 11px; }
+.variant-bar .seg { justify-content: center; }

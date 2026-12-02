@@ -14,6 +14,10 @@ A pixel-art Teen Patti coach. Enter your three cards (or say you're playing blin
   - *Which Hand Wins?*: showdown duels, often within the same category.
   - *Name the Hand*: learn the six ranks and how often each is dealt.
   - Score, streak, accuracy and best streak (the best streak is saved in your browser).
+- **Imagined-card variants**: a game switch under the tabs covers all modes.
+  - *2 cards + imagine*: each player holds two cards and imagines the best third card.
+  - *1 card + middle*: each player holds one card, shares a face-up middle card, and imagines the best third card.
+  - The coach shows your imagined card. Percentiles and opponent ranges are recomputed for the variant (exactly, per middle card). Every quiz mode works in these variants too.
 - **Rules**: hand rankings with exact odds, betting terms, and how the model works.
 
 ## How the simulation works

@@ -104,10 +104,59 @@
     return () => $('button.on', root).dataset.v;
   }
 
+  // ============================================================ VARIANT
+  // classic: 3 real cards · imagine: 2 real + imagined · community: 1 own + 1 middle + imagined
+  const SLOT_COUNT = { classic: 3, imagine: 2, community: 2 };
+  const DEFAULT_HANDS = {
+    classic: ['Ks', 'Kh', '7d'],
+    imagine: ['Qs', 'Js'],
+    community: ['9h', 'Jc'],
+  };
+  let variant = store.get('tpg.variant', 'classic');
+  if (!SLOT_COUNT[variant]) variant = 'classic';
+  $$('#variant button').forEach((b) => b.classList.toggle('on', b.dataset.v === variant));
+
+  /** own cards from slots, the middle card (community only) */
+  function splitSlots(slots, v) {
+    if (v === 'community') return { own: [slots[0]], middle: slots[1] };
+    return { own: slots.slice(), middle: null };
+  }
+  const variantOpts = (v, middle) => ({ variant: v, middle });
+
+  function ghostCard(id, opts) {
+    const el = id == null ? h('div', { class: 'card ghost empty-ghost' + (opts && opts.sm ? ' sm' : '') }, h('span', { class: 'st' }, '?'))
+      : cardEl(id, Object.assign({}, opts));
+    el.classList.add('ghost');
+    el.setAttribute('title', 'imagined card');
+    return h('div', { class: 'slot' }, el, h('small', {}, 'imagined'));
+  }
+  function labeled(el, label) { return label ? h('div', { class: 'slot' }, el, h('small', {}, label)) : el; }
+
+  /** Render real cards (+ middle) (+ imagined card) for a hand in any variant. */
+  function handView(v, own, middle, opts) {
+    opts = opts || {};
+    const out = [];
+    if (v === 'community') {
+      out.push(labeled(cardEl(own[0], opts), opts.ownLabel || 'card'));
+      out.push(labeled(cardEl(middle, opts), 'middle'));
+    } else {
+      own.forEach((c) => out.push(cardEl(c, opts)));
+    }
+    if (v !== 'classic') {
+      const d = opts.reveal ? TP.describeHand(own, variantOpts(v, middle)) : null;
+      out.push(ghostCard(d ? d.imagined : null, { sm: opts.sm }));
+    }
+    return out;
+  }
+
   // ============================================================ COACH
-  const coach = { cards: [], blind: false };
+  const coach = { slots: [], blind: false };
   const getStyle = segment('style', () => {});
   const getTrials = segment('trials', () => {});
+
+  function resetCoachHand() {
+    coach.slots = DEFAULT_HANDS[variant].map(TP.parseCard);
+  }
 
   function buildPicker() {
     const picker = $('#picker');
@@ -125,35 +174,78 @@
     }
   }
 
+  /** Slots the user can fill: when blind, only the middle card (community). */
+  function fillable(i) {
+    if (!coach.blind) return true;
+    return variant === 'community' && i === 1;
+  }
+
   function toggleCard(id) {
-    const i = coach.cards.indexOf(id);
-    if (i >= 0) coach.cards.splice(i, 1);
-    else if (coach.cards.length < 3) coach.cards.push(id);
+    const i = coach.slots.indexOf(id);
+    if (i >= 0) coach.slots[i] = null;
+    else {
+      for (let k = 0; k < SLOT_COUNT[variant]; k++) {
+        if (fillable(k) && coach.slots[k] == null) { coach.slots[k] = id; break; }
+      }
+    }
     renderHand(id);
+  }
+
+  function handComplete() {
+    for (let k = 0; k < SLOT_COUNT[variant]; k++) if (fillable(k) && coach.slots[k] == null) return false;
+    return true;
   }
 
   function renderHand(justAdded) {
     const slots = $('#handSlots');
     slots.innerHTML = '';
-    if (coach.blind) {
-      for (let i = 0; i < 3; i++) slots.append(cardEl('back'));
-      slots.append(h('span', { class: 'hand-name' }, 'Blind'));
-    } else {
-      for (let i = 0; i < 3; i++) slots.append(cardEl(coach.cards[i], { deal: coach.cards[i] === justAdded }));
-      if (coach.cards.length === 3) slots.append(h('span', { class: 'hand-name' }, TP.describeHand(coach.cards).name));
+    const n = SLOT_COUNT[variant];
+    const labels = variant === 'community' ? ['your card', 'middle'] : [];
+    for (let i = 0; i < n; i++) {
+      const id = fillable(i) ? coach.slots[i] : 'back';
+      slots.append(labeled(cardEl(id, { deal: id === justAdded }), labels[i]));
     }
+    const complete = handComplete();
+    if (variant !== 'classic') {
+      let imagined = null;
+      if (!coach.blind && complete) {
+        const { own, middle } = splitSlots(coach.slots, variant);
+        imagined = TP.describeHand(own, variantOpts(variant, middle)).imagined;
+      }
+      slots.append(ghostCard(imagined));
+    }
+    let name = '';
+    if (coach.blind) name = 'Blind';
+    else if (complete) {
+      const { own, middle } = splitSlots(coach.slots, variant);
+      name = TP.describeHand(own, variantOpts(variant, middle)).name;
+    }
+    if (name) slots.append(h('span', { class: 'hand-name' }, name));
+
+    const hints = {
+      classic: 'Tap three cards to set your hand.',
+      imagine: 'Tap your two cards. The Guru imagines the best third card for you.',
+      community: coach.blind ? 'Tap the middle card. Yours stays face-down.' : 'Tap your card first, then the middle card.',
+    };
+    $('#pickerHint').textContent = hints[variant];
+    const full = complete;
     $$('.pcard').forEach((b) => {
-      const sel = coach.cards.includes(+b.dataset.id);
+      const sel = coach.slots.includes(+b.dataset.id);
       b.classList.toggle('sel', sel);
       b.setAttribute('aria-pressed', sel);
-      b.disabled = !sel && coach.cards.length >= 3;
+      b.disabled = !sel && full;
     });
-    $('#pickerWrap').classList.toggle('hidden', coach.blind);
+    const anyFillable = Array.from({ length: n }, (_, i) => fillable(i)).some(Boolean);
+    $('#pickerWrap').classList.toggle('hidden', !anyFillable);
   }
 
   $('#blindToggle').addEventListener('change', (e) => { coach.blind = e.target.checked; renderHand(); });
-  $('#randomHand').addEventListener('click', () => { coach.cards = TP.randomHand(); renderHand(); });
-  $('#clearHand').addEventListener('click', () => { coach.cards = []; renderHand(); });
+  $('#randomHand').addEventListener('click', () => {
+    const r = TP.randomHand(Math.random, [], SLOT_COUNT[variant]);
+    coach.slots = r;
+    renderHand();
+  });
+  $('#clearHand').addEventListener('click', () => { coach.slots = coach.slots.map(() => null); renderHand(); });
 
   $$('.step').forEach((b) => b.addEventListener('click', () => {
     const out = document.getElementById(b.dataset.target);
@@ -181,8 +273,11 @@
   function readTable() {
     const num = (id, min) => Math.max(min, Math.round(+$('#' + id).value || 0));
     const boot = num('boot', 1);
+    const { own, middle } = splitSlots(coach.slots, variant);
     return {
-      myCards: coach.blind ? null : coach.cards.slice(),
+      variant,
+      middle: middle == null ? undefined : middle,
+      myCards: coach.blind ? null : own,
       iAmSeen: !coach.blind,
       boot,
       stake: Math.max(boot, num('stake', 1)),
@@ -255,8 +350,9 @@
   async function askGuru() {
     const st = readTable();
     const bubble = $('#bubble');
-    if (!coach.blind && coach.cards.length !== 3) {
-      bubble.innerHTML = 'Pick <b>three cards</b> first, or tick "playing blind".';
+    if (!handComplete()) {
+      const need = { classic: '<b>three cards</b>', imagine: '<b>your two cards</b>', community: coach.blind ? 'the <b>middle card</b>' : '<b>your card</b> and the <b>middle card</b>' };
+      bubble.innerHTML = 'Pick ' + need[variant] + ' first' + (coach.blind ? '.' : ', or tick "playing blind".');
       return;
     }
     const btn = $('#askGuru');
@@ -292,11 +388,14 @@
     const nOpp = st.oppSeen + st.oppBlind;
     const parts = [];
     if (res.hand) {
-      parts.push('You hold a <b>' + res.hand.name + '</b> (' + res.hand.label + '), better than ' + pct(res.hand.percentile) + ' of all hands.');
+      const im = res.hand.imagined != null ? 'Imagining the <b>' + TP.cardLabel(res.hand.imagined) + '</b>, you' : 'You';
+      parts.push(im + ' hold a <b>' + res.hand.name + '</b> (' + res.hand.label + '), better than ' + pct(res.hand.percentile) + ' of hands' +
+        (st.variant === 'community' ? ' that could be made with this middle card.' : st.variant === 'imagine' ? ' in this game.' : '.'));
       parts.push('Against ' + nOpp + ' random hand' + (nOpp > 1 ? 's' : '') + ' you\'d win ' + pct(res.rawEquity) +
         ' of showdowns; against what <i>these</i> players are likely holding, about ' + pct(res.rangeEquity) + '.');
     } else {
       parts.push('Playing blind, your hand is a mystery even to you: it wins about ' + pct(res.rangeEquity) + ' of showdowns here.');
+      if (st.variant !== 'classic') parts.push('Remember: everyone imagines their best third card, so hands run much stronger than in classic play.');
     }
     parts.push(WHY[best.action]);
     if (alt) parts.push('It\'s close: <b>' + TP.ACTION_LABELS[alt.action] + '</b> is nearly as good (' + fmt(alt.ev) + ' vs ' + fmt(best.ev) + ').');
@@ -334,7 +433,7 @@
   $('#askGuru').addEventListener('click', askGuru);
 
   buildPicker();
-  coach.cards = [TP.parseCard('Ks'), TP.parseCard('Kh'), TP.parseCard('7d')];
+  resetCoachHand();
   renderHand();
   renderOpponents();
 
@@ -362,20 +461,33 @@
     updateScore();
   }
 
-  function handWithMinPct(minPct, exclude) {
+  /** Random deal for the current variant: { own, middle } */
+  function dealFor(v, exclude) {
+    exclude = (exclude || []).slice();
+    let middle = null;
+    if (v === 'community') { middle = TP.randomHand(Math.random, exclude, 1)[0]; exclude.push(middle); }
+    const own = TP.randomHand(Math.random, exclude, v === 'classic' ? 3 : v === 'imagine' ? 2 : 1);
+    return { own, middle };
+  }
+  const describeDeal = (v, d) => TP.describeHand(d.own, variantOpts(v, d.middle));
+
+  function dealWithMinPct(v, minPct) {
     for (let i = 0; i < 500; i++) {
-      const hnd = TP.randomHand(Math.random, exclude);
-      if (TP.describeHand(hnd).percentile >= minPct) return hnd;
+      const d = dealFor(v);
+      if (describeDeal(v, d).percentile >= minPct) return d;
     }
-    return TP.randomHand(Math.random, exclude);
+    return dealFor(v);
   }
 
-  function handOfCategory(cat, exclude) {
+  /** A hand of category `cat` for variant v (middle fixed in community). */
+  function ownOfCategory(v, cat, exclude, middle) {
+    const n = v === 'classic' ? 3 : v === 'imagine' ? 2 : 1;
+    const ex = (exclude || []).concat(middle != null ? [middle] : []);
     for (let i = 0; i < 20000; i++) {
-      const hnd = TP.randomHand(Math.random, exclude);
-      if (TP.categoryOf(TP.evalHand(hnd)) === cat) return hnd;
+      const own = TP.randomHand(Math.random, ex, n);
+      if (TP.describeHand(own, variantOpts(v, middle)).category === cat) return own;
     }
-    return TP.randomHand(Math.random, exclude);
+    return TP.randomHand(Math.random, ex, n);
   }
 
   function newQuestion() {
@@ -399,14 +511,15 @@
     const stake = pick([10, 20, 20, 40, 40, 80]);
     const rounds = 1 + rnd(4);
     const pot = boot * (nOpp + 1 + rnd(3)) + Math.round(stake * rounds * (nOpp + 0.5) * (1 + oppSeen / Math.max(1, nOpp)));
-    const cards = Math.random() < 0.5 ? TP.randomHand() : handWithMinPct(0.55);
-    const st = { myCards: cards, iAmSeen: true, boot, stake, pot, myStack: pick([600, 1000, 2000, 3000]), oppSeen, oppBlind: nOpp - oppSeen, style: pick(['loose', 'normal', 'normal', 'tight']), potLimit: boot * 1024 };
+    const v = variant;
+    const deal = Math.random() < 0.5 ? dealFor(v) : dealWithMinPct(v, 0.55);
+    const st = { variant: v, middle: deal.middle == null ? undefined : deal.middle, myCards: deal.own, iAmSeen: true, boot, stake, pot, myStack: pick([600, 1000, 2000, 3000]), oppSeen, oppBlind: nOpp - oppSeen, style: pick(['loose', 'normal', 'normal', 'tight']), potLimit: boot * 1024 };
     const myId = ++quiz.qid;
 
     area.innerHTML = '';
     area.append(
       h('p', { class: 'q-prompt' }, 'You\'ve seen your cards. What\'s the best move?'),
-      h('div', { class: 'q-cards' }, cards.map((c) => cardEl(c, { deal: true }))),
+      h('div', { class: 'q-cards' }, handView(v, deal.own, deal.middle, { deal: true, reveal: true, ownLabel: 'your card' })),
       h('div', { class: 'q-table' },
         h('span', {}, 'Pot ', h('b', {}, chips(pot))),
         h('span', {}, 'Stake ', h('b', {}, chips(stake))),
@@ -420,7 +533,7 @@
     bubble.classList.add('thinking');
 
     const res = await runAnalysis('analyze', st, { trials: 8000 });
-    if (quiz.qid !== myId || quiz.mode !== 'move') return;
+    if (quiz.qid !== myId || quiz.mode !== 'move' || variant !== v) return;
     bubble.classList.remove('thinking');
     bubble.textContent = 'Ready. Choose wisely: pot ' + chips(pot) + ', and every chip counts.';
     for (const a of TP.legalActions(st)) {
@@ -462,44 +575,51 @@
   // ---- duel
   function duelQuestion() {
     const area = $('#quizArea');
-    const a = TP.randomHand();
-    let b = TP.randomHand(Math.random, a);
-    if (Math.random() < 0.5) { // make it tricky: same category
-      const cat = TP.categoryOf(TP.evalHand(a));
-      b = handOfCategory(cat, a);
-    }
-    const sa = TP.evalHand(a), sb = TP.evalHand(b);
-    const truth = sa > sb ? 'A' : sb > sa ? 'B' : 'T';
+    const v = variant;
+    const A = dealFor(v);
+    let bOwn = ownOfCategory(v, describeDeal(v, A).category, A.own, A.middle);
+    if (Math.random() < 0.5) bOwn = dealFor(v, A.own.concat(A.middle != null ? [A.middle] : [])).own;
+    const B = { own: bOwn, middle: A.middle };
+    const da = describeDeal(v, A), db = describeDeal(v, B);
+    const truth = da.score > db.score ? 'A' : db.score > da.score ? 'B' : 'T';
     area.innerHTML = '';
-    area.append(
-      h('p', { class: 'q-prompt' }, 'Showdown! Which hand takes the pot?'),
-      h('div', { class: 'duel' },
-        h('div', { class: 'side' }, h('b', { class: 'pixel' }, 'Hand A'), h('div', { class: 'q-cards' }, a.map((c) => cardEl(c, { sm: true, deal: true })))),
-        h('div', { class: 'vs' }, 'VS'),
-        h('div', { class: 'side' }, h('b', { class: 'pixel' }, 'Hand B'), h('div', { class: 'q-cards' }, b.map((c) => cardEl(c, { sm: true, deal: true }))))),
-    );
+    const prompt = v === 'classic' ? 'Showdown! Which hand takes the pot?'
+      : v === 'imagine' ? 'Both players imagine their best third card. Which hand wins?'
+      : 'Both share the middle card and imagine their best third card. Which hand wins?';
+    const sideCards = (d, show) => h('div', { class: 'q-cards' },
+      v === 'community' ? [cardEl(d.own[0], { sm: true, deal: true })].concat(show ? [ghostCard(describeDeal(v, d).imagined, { sm: true })] : [])
+        : d.own.map((c) => cardEl(c, { sm: true, deal: true })).concat(v !== 'classic' && show ? [ghostCard(describeDeal(v, d).imagined, { sm: true })] : []));
+    const duel = h('div', { class: 'duel' },
+      h('div', { class: 'side', id: 'sideA' }, h('b', { class: 'pixel' }, 'Hand A'), sideCards(A, false)),
+      h('div', { class: 'vs' }, v === 'community' ? labeled(cardEl(A.middle, { sm: true }), 'middle') : 'VS'),
+      h('div', { class: 'side', id: 'sideB' }, h('b', { class: 'pixel' }, 'Hand B'), sideCards(B, false)));
+    area.append(h('p', { class: 'q-prompt' }, prompt), duel);
     const answers = h('div', { class: 'answers' });
-    for (const [v, label] of [['A', 'Hand A'], ['B', 'Hand B'], ['T', 'Split pot']]) {
+    for (const [val, label] of [['A', 'Hand A'], ['B', 'Hand B'], ['T', 'Split pot']]) {
       answers.append(h('button', {
-        class: 'answer', 'data-a': v, onclick: () => {
+        class: 'answer', 'data-a': val, onclick: () => {
           if (quiz.answered) return;
           quiz.answered = true;
-          const ok = v === truth;
+          const ok = val === truth;
           $$('#quizArea .answer').forEach((x) => {
             x.disabled = true;
             if (x.dataset.a === truth) x.classList.add('right');
-            else if (x.dataset.a === v) x.classList.add('wrong');
+            else if (x.dataset.a === val) x.classList.add('wrong');
           });
           grade(ok, 5);
-          const da = TP.describeHand(a), db = TP.describeHand(b);
+          if (v !== 'classic') {
+            $('#sideA .q-cards').replaceWith(sideCards(A, true));
+            $('#sideB .q-cards').replaceWith(sideCards(B, true));
+          }
+          const show = (d) => '<b>' + d.name + '</b>' + (v !== 'classic' ? ' (' + d.label + ')' : '');
           $('#quizBubble').innerHTML = '<span class="verdict">' + (ok ? 'Correct!' : 'Not this time.') + '</span>' +
-            'A is <b>' + da.name + '</b>, B is <b>' + db.name + '</b>. ' + duelReason(da, db, truth);
+            'A is ' + show(da) + ', B is ' + show(db) + '. ' + duelReason(da, db, truth);
           $('#nextQ').classList.remove('hidden');
         },
       }, label));
     }
     area.append(answers);
-    $('#quizBubble').textContent = 'Two hands, one pot. Quick: which wins?';
+    $('#quizBubble').textContent = v === 'classic' ? 'Two hands, one pot. Quick: which wins?' : 'Picture each third card in your mind\'s eye...';
   }
 
   function duelReason(da, db, truth) {
@@ -517,35 +637,47 @@
   // ---- name the hand
   function nameQuestion() {
     const area = $('#quizArea');
-    const cat = 1 + rnd(6);
-    const hand = handOfCategory(cat);
+    const v = variant;
+    const counts = v === 'classic' ? TP.CATEGORY_COUNTS : TP.CATEGORY_COUNTS_IMAGINE;
+    const possible = [6, 5, 4, 3, 2, 1].filter((c) => counts[c] > 0);
+    const cat = pick(possible);
+    const middle = v === 'community' ? TP.randomHand(Math.random, [], 1)[0] : null;
+    const own = ownOfCategory(v, cat, [], middle);
+    const d = TP.describeHand(own, variantOpts(v, middle));
+    const truth = d.category;
     area.innerHTML = '';
     area.append(
-      h('p', { class: 'q-prompt' }, 'Name this hand.'),
-      h('div', { class: 'q-cards' }, hand.map((c) => cardEl(c, { deal: true }))),
+      h('p', { class: 'q-prompt' }, v === 'classic' ? 'Name this hand.' : 'Imagine the best third card. What does this hand become?'),
+      h('div', { class: 'q-cards', id: 'nameCards' }, handView(v, own, middle, { deal: true, ownLabel: 'your card' })),
     );
     const answers = h('div', { class: 'answers' });
-    for (let c = 6; c >= 1; c--) {
+    for (const c of possible) {
       answers.append(h('button', {
         class: 'answer', 'data-a': c, onclick: () => {
           if (quiz.answered) return;
           quiz.answered = true;
-          const ok = c === cat;
+          const ok = c === truth;
           $$('#quizArea .answer').forEach((x) => {
             x.disabled = true;
-            if (+x.dataset.a === cat) x.classList.add('right');
+            if (+x.dataset.a === truth) x.classList.add('right');
             else if (+x.dataset.a === c) x.classList.add('wrong');
           });
           grade(ok, 3);
-          const odds = TP.CATEGORY_COUNTS[cat] / TP.TOTAL_HANDS;
-          $('#quizBubble').innerHTML = '<span class="verdict">' + (ok ? 'Correct!' : 'It\'s a ' + TP.CATEGORY_NAMES[cat] + '.') + '</span>' +
-            'You\'ll be dealt a ' + TP.CATEGORY_NAMES[cat] + ' about ' + pct(odds, 2) + ' of the time (1 in ' + Math.round(1 / odds) + ').';
+          let extra;
+          if (v === 'classic') {
+            const odds = TP.CATEGORY_COUNTS[truth] / TP.TOTAL_HANDS;
+            extra = 'You\'ll be dealt a ' + TP.CATEGORY_NAMES[truth] + ' about ' + pct(odds, 2) + ' of the time (1 in ' + Math.round(1 / odds) + ').';
+          } else {
+            $('#nameCards').replaceWith(h('div', { class: 'q-cards', id: 'nameCards' }, handView(v, own, middle, { reveal: true, ownLabel: 'your card' })));
+            extra = 'Imagine the <b>' + TP.cardLabel(d.imagined) + '</b>: ' + d.label + '.';
+          }
+          $('#quizBubble').innerHTML = '<span class="verdict">' + (ok ? 'Correct!' : 'It\'s a ' + TP.CATEGORY_NAMES[truth] + '.') + '</span>' + extra;
           $('#nextQ').classList.remove('hidden');
         },
       }, TP.CATEGORY_NAMES[c]));
     }
     area.append(answers);
-    $('#quizBubble').textContent = 'Know your ranks, warrior. What is this?';
+    $('#quizBubble').textContent = v === 'classic' ? 'Know your ranks, warrior. What is this?' : 'Close your eyes and picture the perfect third card...';
   }
 
   // ============================================================ RULES
@@ -567,7 +699,25 @@
         h('div', { class: 'q-cards' }, cards.split(' ').map((c) => cardEl(TP.parseCard(c), { sm: true }))),
         h('div', { class: 'odds' }, pct(odds, 2), h('br'), h('small', {}, '1 in ' + Math.round(1 / odds)))));
     });
+
+    const vt = $('#variantOdds');
+    for (const cat of [6, 5, 4, 3, 2, 1]) {
+      const c = TP.CATEGORY_COUNTS[cat] / TP.TOTAL_HANDS;
+      const im = TP.CATEGORY_COUNTS_IMAGINE[cat] / TP.TOTAL_PAIRS;
+      vt.append(h('tr', {}, h('td', {}, TP.CATEGORY_NAMES[cat]), h('td', {}, pct(c, 1)), h('td', {}, pct(im, 1))));
+    }
   })();
+
+  // ------------------------------------------------------------ variant switch
+  segment('variant', (v) => {
+    variant = v;
+    store.set('tpg.variant', v);
+    resetCoachHand();
+    renderHand();
+    $('#results').classList.add('hidden');
+    $('#bubble').textContent = 'Now playing ' + TP.VARIANT_NAMES[v] + '. Set your cards and ask me again.';
+    if (quiz.started) newQuestion();
+  });
 
   updateScore();
 })();

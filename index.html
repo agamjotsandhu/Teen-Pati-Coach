@@ -26,6 +26,14 @@
     <button class="tab" role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
     <button class="tab" role="tab" data-tab="rules" aria-selected="false">Rules</button>
   </nav>
+  <div class="variant-bar">
+    <span>Game</span>
+    <div class="seg" id="variant" role="radiogroup" aria-label="Game variant">
+      <button data-v="classic" class="on">Classic · 3 cards</button>
+      <button data-v="imagine">2 cards + imagine</button>
+      <button data-v="community">1 card + middle</button>
+    </div>
+  </div>
 
   <main>
     <!-- ============================== COACH ============================== -->
@@ -39,7 +47,7 @@
             <span>I'm playing <b>blind</b> (haven't seen my cards)</span>
           </label>
           <div id="pickerWrap">
-            <p class="hint">Tap three cards to set your hand.</p>
+            <p class="hint" id="pickerHint">Tap three cards to set your hand.</p>
             <div class="picker" id="picker"></div>
             <div class="row-btns">
               <button class="btn small" id="randomHand">Random hand</button>
@@ -128,6 +136,20 @@
         <h2>Hand Rankings</h2>
         <p class="hint">Strongest first. Odds are for any three-card deal from a 52-card deck.</p>
         <div id="rankTable" class="rank-table"></div>
+      </div>
+      <div class="panel">
+        <h2>Imagined-Card Games</h2>
+        <p>Two house variants where nobody gets all three cards. Each player <b>imagines the best possible third card</b> to complete their hand. The imagined card can be any card except the ones that player is already using.</p>
+        <dl class="glossary">
+          <dt>2 cards + imagine</dt><dd>Everyone is dealt two cards. A♠ K♠ becomes A-K-Q pure, and any pair becomes a trail.</dd>
+          <dt>1 card + middle</dt><dd>Everyone is dealt one card and shares one face-up middle card. Your card plus the middle card plus your imagined card make your hand. If your card matches the middle card's rank, you hold a trail.</dd>
+        </dl>
+        <p class="hint">Because everyone completes their hand perfectly, a high card is impossible: you can always imagine at least a pair. Hands are much stronger than in classic play, so a pair is now a <i>weak</i> hand.</p>
+        <table class="odds-table">
+          <thead><tr><th>Hand</th><th>Classic</th><th>2 cards + imagine</th></tr></thead>
+          <tbody id="variantOdds"></tbody>
+        </table>
+        <p class="hint">In "1 card + middle" the odds depend on the middle card. The Guru works out exact percentiles for whichever middle card is showing.</p>
       </div>
       <div class="panel">
         <h2>How Betting Works</h2>
