@@ -1,0 +1,11 @@
+{
+  "name": "teen-patti-coach",
+  "version": "1.0.0",
+  "description": "Teen Patti coach and quiz with Monte Carlo move analysis, in a pixel-art desert theme.",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "npx --yes http-server -c-1 -p 8080 ."
+  },
+  "license": "MIT"
+}

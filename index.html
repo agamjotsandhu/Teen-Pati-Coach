@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teen Patti Guru</title>
+  <meta name="description" content="A Teen Patti coach that uses Monte Carlo simulation to recommend the best move and bet, plus a quiz mode to train your instincts.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="hero">
+    <canvas id="scene" class="scene" aria-hidden="true"></canvas>
+    <div class="hero-text">
+      <h1>Teen Patti Guru</h1>
+      <p>Read the table. Trust the numbers. Play like a maharaja.</p>
+    </div>
+    <canvas id="heroGuru" class="hero-guru" aria-hidden="true"></canvas>
+    <canvas id="heroRani" class="hero-rani" aria-hidden="true"></canvas>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" role="tab" data-tab="coach" aria-selected="true">Coach</button>
+    <button class="tab" role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
+    <button class="tab" role="tab" data-tab="rules" aria-selected="false">Rules</button>
+  </nav>
+
+  <main>
+    <!-- ============================== COACH ============================== -->
+    <section id="coach" class="panel-group active" role="tabpanel">
+      <div class="grid">
+        <div class="panel">
+          <h2>Your Hand</h2>
+          <div class="hand-slots" id="handSlots"></div>
+          <label class="toggle">
+            <input type="checkbox" id="blindToggle">
+            <span>I'm playing <b>blind</b> (haven't seen my cards)</span>
+          </label>
+          <div id="pickerWrap">
+            <p class="hint">Tap three cards to set your hand.</p>
+            <div class="picker" id="picker"></div>
+            <div class="row-btns">
+              <button class="btn small" id="randomHand">Random hand</button>
+              <button class="btn small ghost" id="clearHand">Clear</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>The Table</h2>
+          <div class="fields">
+            <label>Boot (ante)<input type="number" id="boot" min="1" value="10"></label>
+            <label>Current stake <small>(blind bet)</small><input type="number" id="stake" min="1" value="20"></label>
+            <label>Pot<input type="number" id="pot" min="0" value="150"></label>
+            <label>Your stack<input type="number" id="stack" min="1" value="2000"></label>
+          </div>
+          <div class="steppers">
+            <div class="stepper">
+              <span>Opponents <b>seen</b></span>
+              <div><button class="step" data-target="oppSeen" data-d="-1">−</button><output id="oppSeen">1</output><button class="step" data-target="oppSeen" data-d="1">+</button></div>
+            </div>
+            <div class="stepper">
+              <span>Opponents <b>blind</b></span>
+              <div><button class="step" data-target="oppBlind" data-d="-1">−</button><output id="oppBlind">2</output><button class="step" data-target="oppBlind" data-d="1">+</button></div>
+            </div>
+          </div>
+          <div class="opp-row" id="oppRow" aria-hidden="true"></div>
+          <div class="seg-label">Table style</div>
+          <div class="seg" id="style">
+            <button data-v="loose">Loose</button>
+            <button data-v="normal" class="on">Normal</button>
+            <button data-v="tight">Tight</button>
+          </div>
+          <div class="seg-label">Simulations</div>
+          <div class="seg" id="trials">
+            <button data-v="5000">5k</button>
+            <button data-v="20000" class="on">20k</button>
+            <button data-v="60000">60k</button>
+          </div>
+          <button class="btn big" id="askGuru">Ask the Guru</button>
+        </div>
+      </div>
+
+      <div class="panel advice">
+        <div class="advisor">
+          <canvas id="guru" class="sprite"></canvas>
+          <div class="bubble" id="bubble">Namaste! Set your cards and the table, then ask me for the best move.</div>
+        </div>
+        <div id="results" class="results hidden">
+          <div class="tiles" id="tiles"></div>
+          <h3>Expected value of each move</h3>
+          <p class="hint">EV = average chips won or lost from this point on, over every simulated finish of the hand. Chips already in the pot are sunk.</p>
+          <div class="bars" id="bars"></div>
+          <div class="sizing" id="sizing"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== QUIZ ============================== -->
+    <section id="quiz" class="panel-group" role="tabpanel">
+      <div class="panel">
+        <div class="advisor">
+          <canvas id="rani" class="sprite"></canvas>
+          <div class="bubble" id="quizBubble">Sharpen your blade! Pick a challenge.</div>
+        </div>
+        <div class="seg quiz-modes" id="quizMode">
+          <button data-v="move" class="on">Best Move</button>
+          <button data-v="duel">Which Hand Wins?</button>
+          <button data-v="name">Name the Hand</button>
+        </div>
+        <div class="scoreboard">
+          <div><span>Score</span><b id="qScore">0</b></div>
+          <div><span>Streak</span><b id="qStreak">0</b></div>
+          <div><span>Best streak</span><b id="qBest">0</b></div>
+          <div><span>Accuracy</span><b id="qAcc">–</b></div>
+        </div>
+        <div id="quizArea" class="quiz-area"></div>
+        <div id="quizFeedback" class="quiz-feedback hidden"></div>
+        <button class="btn big hidden" id="nextQ">Next challenge</button>
+      </div>
+    </section>
+
+    <!-- ============================== RULES ============================== -->
+    <section id="rules" class="panel-group" role="tabpanel">
+      <div class="panel">
+        <h2>Hand Rankings</h2>
+        <p class="hint">Strongest first. Odds are for any three-card deal from a 52-card deck.</p>
+        <div id="rankTable" class="rank-table"></div>
+      </div>
+      <div class="panel">
+        <h2>How Betting Works</h2>
+        <dl class="glossary">
+          <dt>Boot</dt><dd>Everyone antes this into the pot before cards are dealt. The first blind stake equals the boot.</dd>
+          <dt>Blind</dt><dd>Playing without looking at your cards. A blind player bets the current stake (1×).</dd>
+          <dt>Seen</dt><dd>Once you look, every bet costs double: a seen chaal is 2× the stake.</dd>
+          <dt>Chaal</dt><dd>Call: stay in by paying the current amount.</dd>
+          <dt>Raise</dt><dd>Double the stake. Every later bet is now based on the new stake.</dd>
+          <dt>Pack</dt><dd>Fold. You lose what you've already put in, but nothing more.</dd>
+          <dt>Show</dt><dd>With only two players left, pay to see both hands; the higher hand takes the pot.</dd>
+          <dt>Side show</dt><dd>A seen player can ask the previous seen player to compare privately. The weaker hand must pack.</dd>
+        </dl>
+      </div>
+      <div class="panel">
+        <h2>How the Guru Thinks</h2>
+        <p>For each move, the Guru deals thousands of random hands to the opponents and plays the rest of the round out:</p>
+        <ul class="bullets">
+          <li><b>Blind opponents</b> can hold any hand. <b>Seen opponents</b> who are still calling are dealt from the top of the range they'd plausibly keep playing. That range is narrower at a tight table and at higher stakes.</li>
+          <li>Simulated opponents look at their cards over time, fold weak hands as the stake climbs, raise their monsters, and sometimes bluff.</li>
+          <li>After your move, you keep playing sensibly: you continue only while your estimated equity beats the pot odds, and you call for a show when heads-up.</li>
+          <li>The move with the highest average chip result (EV) wins. Close calls are flagged so you know when it's a coin flip.</li>
+        </ul>
+        <p class="hint">It's a model, not an oracle. Real players have tells, tilt and table history. Use the numbers as your compass.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <canvas id="chip" class="chip-icon" aria-hidden="true"></canvas>
+    Teen Patti Guru · Monte Carlo coach · for learning and fun. Play responsibly.
+  </footer>
+
+  <script src="js/engine.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
